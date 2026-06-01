@@ -1,0 +1,68 @@
+name: stitch_reportgen
+description: "Stitch ReportGen - AI-powered internship report generation for students."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.6.1
+  riverpod_annotation: ^2.6.1
+
+  # Navigation
+  go_router: ^15.1.2
+
+  # HTTP Client
+  dio: ^5.8.0+1
+
+  # Secure Storage
+  flutter_secure_storage: ^9.2.4
+
+  # Shared Preferences (for onboarding flag)
+  shared_preferences: ^2.5.3
+
+  # Fonts
+  google_fonts: ^6.2.1
+
+  # Image Picker
+  image_picker: ^1.1.2
+
+  # Cached Network Image
+  cached_network_image: ^3.4.1
+
+  # URL Launcher
+  url_launcher: ^6.3.1
+
+  # PDF download + open
+  path_provider: ^2.1.4
+  open_filex: ^4.4.1
+
+  # Intl (dates)
+  intl: ^0.20.2
+
+  # Dotenv for config
+  flutter_dotenv: ^5.2.1
+
+  # Icons
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  build_runner: ^2.4.13
+  riverpod_generator: ^2.6.3
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/icons/
+    - .env
