@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/constants/app_text_styles.dart';
@@ -7,6 +11,7 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/app_card.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/loading_overlay.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../models/report_model.dart';
@@ -48,6 +53,38 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
     context.push(AppRoutes.reportPdfViewer(widget.reportId));
   }
 
+  Future<void> _deleteReport() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Delete Report'),
+        content: const Text('This will permanently delete the report and all its images. Continue?'),
+        shape: RoundedRectangleBorder(borderRadius: AppSpacing.borderRadiusLg),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await DioClient.instance
+          .delete(ApiEndpoints.reportById(widget.reportId));
+      if (!mounted) return;
+      context.go(AppRoutes.reports);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Delete failed. Try again.')));
+    }
+  }
+
   void _editSection(String sectionKey) async {
     final updated = await context.push<bool>(
       AppRoutes.reportSectionEditor(widget.reportId, sectionKey),
@@ -86,6 +123,11 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
             tooltip: 'View PDF',
             onPressed: _openPdf,
           ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, color: AppColors.error),
+            tooltip: 'Delete Report',
+            onPressed: _deleteReport,
+          ),
         ],
         bottom: TabBar(
           controller: _tabController,
@@ -104,7 +146,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen>
         children: [
           _InfoTab(report: r, onDownload: _openPdf),
           _ContentTab(report: r, onEditSection: _editSection),
-          _ImagesTab(reportId: widget.reportId),
+          _ImagesTab(reportId: widget.reportId, report: r),
         ],
       ),
     );
@@ -269,7 +311,9 @@ class _ContentTab extends StatelessWidget {
                     child: Row(
                       children: [
                         Text(
-                          key.replaceAll('_', ' ').toUpperCase(),
+                          (report.generatedTitles?[key]?.toString() ??
+                                  key.replaceAll('_', ' '))
+                              .toUpperCase(),
                           style: AppTextStyles.labelMedium
                               .copyWith(color: AppColors.primary),
                         ),
@@ -322,35 +366,364 @@ class _ContentTab extends StatelessWidget {
   }
 }
 
-class _ImagesTab extends StatelessWidget {
+class _ImagesTab extends StatefulWidget {
   final String reportId;
+  final ReportModel report;
 
-  const _ImagesTab({required this.reportId});
+  const _ImagesTab({required this.reportId, required this.report});
+
+  @override
+  State<_ImagesTab> createState() => _ImagesTabState();
+}
+
+class _ImagesTabState extends State<_ImagesTab> {
+  late Map<String, List<Map<String, dynamic>>> _sectionImages;
+  bool _uploading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sectionImages = Map.from(widget.report.sectionImages ?? {});
+  }
+
+  List<String> get _sections {
+    final keys = <String>{
+      ...?widget.report.generatedContent?.keys,
+      ...?widget.report.editedContent?.keys,
+    };
+    return keys.toList();
+  }
+
+  Future<void> _pickAndUpload(String sectionKey) async {
+    final picker = ImagePicker();
+    final file = await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    if (file == null || !mounted) return;
+
+    final meta = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => const _ImageMetaSheet(),
+    );
+    if (meta == null || !mounted) return;
+
+    setState(() => _uploading = true);
+    try {
+      final formData = FormData.fromMap({
+        'image': await MultipartFile.fromFile(file.path, filename: file.name),
+        'position': meta['position'],
+        'caption': meta['caption'],
+        'widthPercent': meta['widthPercent'],
+      });
+      final resp = await DioClient.instance.post(
+        '/api/reports/${widget.reportId}/images/$sectionKey',
+        data: formData,
+      );
+      final img = resp.data['image'] ?? resp.data;
+      if (img is Map && mounted) {
+        setState(() {
+          _sectionImages[sectionKey] = [
+            ...(_sectionImages[sectionKey] ?? []),
+            Map<String, dynamic>.from(img),
+          ];
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Upload failed. Try again.')));
+      }
+    }
+    if (mounted) setState(() => _uploading = false);
+  }
+
+  Future<void> _delete(String sectionKey, String filename) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Delete Image'),
+        content: const Text('Remove this image from the report?'),
+        shape: RoundedRectangleBorder(borderRadius: AppSpacing.borderRadiusLg),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await DioClient.instance.delete(
+          '/api/reports/${widget.reportId}/images/$sectionKey/$filename');
+      setState(() {
+        _sectionImages[sectionKey]
+            ?.removeWhere((img) => img['filename'] == filename);
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Delete failed.')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.image_outlined, size: 48, color: AppColors.outline),
-            AppSpacing.gapMd,
-            const Text('No images uploaded yet.',
-                style: TextStyle(color: AppColors.outline)),
-            AppSpacing.gapLg,
-            ElevatedButton.icon(
-              onPressed: () {},
-              icon: const Icon(Icons.upload_rounded),
-              label: const Text('Upload Image'),
-              style: ElevatedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                    borderRadius: AppSpacing.borderRadiusMd),
+    final sections = _sections;
+    if (sections.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.xl),
+          child: Text('Generate report content first to manage images.',
+              style: TextStyle(color: AppColors.outline),
+              textAlign: TextAlign.center),
+        ),
+      );
+    }
+
+    return Stack(
+      children: [
+        ListView.separated(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          itemCount: sections.length,
+          separatorBuilder: (_, __) => AppSpacing.gapMd,
+          itemBuilder: (_, i) {
+            final key = sections[i];
+            final images = _sectionImages[key] ?? [];
+            return AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          (widget.report.generatedTitles?[key]?.toString() ??
+                                  key.replaceAll('_', ' '))
+                              .toUpperCase(),
+                          style: AppTextStyles.labelMedium
+                              .copyWith(color: AppColors.primary),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _uploading ? null : () => _pickAndUpload(key),
+                        icon: const Icon(Icons.add_photo_alternate_outlined,
+                            size: 16),
+                        label: const Text('Add'),
+                        style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4)),
+                      ),
+                    ],
+                  ),
+                  if (images.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text('No images added yet',
+                          style: AppTextStyles.bodySmall
+                              .copyWith(color: AppColors.outline)),
+                    )
+                  else
+                    ...images.map((img) => _ImageTile(
+                          image: img,
+                          onDelete: () => _delete(
+                              key, img['filename']?.toString() ?? ''),
+                        )),
+                ],
+              ),
+            );
+          },
+        ),
+        if (_uploading)
+          const Positioned.fill(
+            child: ColoredBox(
+              color: Color(0x44000000),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ImageTile extends StatelessWidget {
+  final Map<String, dynamic> image;
+  final VoidCallback onDelete;
+
+  const _ImageTile({required this.image, required this.onDelete});
+
+  static String _resolveUrl(String url) {
+    if (url.startsWith('http')) return url;
+    final base = dotenv.env['BASE_URL'] ?? 'http://10.0.2.2:5000';
+    return '$base$url';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rawUrl = image['url']?.toString() ?? '';
+    final url = _resolveUrl(rawUrl);
+    final position = image['position']?.toString() ?? '';
+    final caption = image['caption']?.toString() ?? '';
+    final width = image['widthPercent']?.toString() ?? '100';
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainer,
+        borderRadius: AppSpacing.borderRadiusMd,
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: AppSpacing.borderRadiusSm,
+            child: CachedNetworkImage(
+              imageUrl: url,
+              width: 64,
+              height: 64,
+              fit: BoxFit.cover,
+              placeholder: (_, __) => const SizedBox(
+                width: 64,
+                height: 64,
+                child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
+              errorWidget: (_, __, ___) => const SizedBox(
+                width: 64,
+                height: 64,
+                child: Icon(Icons.broken_image_outlined,
+                    color: AppColors.outline),
               ),
             ),
-          ],
-        ),
+          ),
+          AppSpacing.hGapMd,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (caption.isNotEmpty)
+                  Text(caption,
+                      style: AppTextStyles.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                AppSpacing.gapXs,
+                Text(
+                  'Position: $position  •  Width: $width%',
+                  style: AppTextStyles.labelSmall
+                      .copyWith(color: AppColors.outline),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline,
+                color: AppColors.error, size: 20),
+            tooltip: 'Delete image',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ImageMetaSheet extends StatefulWidget {
+  const _ImageMetaSheet();
+
+  @override
+  State<_ImageMetaSheet> createState() => _ImageMetaSheetState();
+}
+
+class _ImageMetaSheetState extends State<_ImageMetaSheet> {
+  String _position = 'bottom';
+  final _captionCtrl = TextEditingController();
+  double _widthPercent = 100;
+
+  @override
+  void dispose() {
+    _captionCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: AppSpacing.md,
+        right: AppSpacing.md,
+        top: AppSpacing.lg,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Image Settings', style: AppTextStyles.titleLarge),
+          AppSpacing.gapLg,
+          Text('Position in section', style: AppTextStyles.labelMedium),
+          AppSpacing.gapSm,
+          Row(
+            children: [
+              for (final p in ['top', 'middle', 'bottom'])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(
+                          p[0].toUpperCase() + p.substring(1)),
+                      selected: _position == p,
+                      selectedColor: AppColors.primaryContainer,
+                      onSelected: (_) =>
+                          setState(() => _position = p),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          AppSpacing.gapMd,
+          TextField(
+            controller: _captionCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Caption (optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          AppSpacing.gapMd,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Image Width', style: AppTextStyles.labelMedium),
+              Text('${_widthPercent.toInt()}%',
+                  style: AppTextStyles.labelMedium
+                      .copyWith(color: AppColors.primary)),
+            ],
+          ),
+          Slider(
+            value: _widthPercent,
+            min: 10,
+            max: 100,
+            divisions: 9,
+            activeColor: AppColors.primary,
+            onChanged: (v) => setState(() => _widthPercent = v),
+          ),
+          AppSpacing.gapMd,
+          AppButton(
+            label: 'Confirm & Upload',
+            onPressed: () => Navigator.pop(context, {
+              'position': _position,
+              'caption': _captionCtrl.text.trim(),
+              'widthPercent': _widthPercent.toInt(),
+            }),
+          ),
+          AppSpacing.gapSm,
+        ],
       ),
     );
   }

@@ -49,9 +49,11 @@ class _AssignmentGeneratingScreenState extends State<AssignmentGeneratingScreen>
         setState(() => _stepIndex++);
       }
       try {
+        // Use lightweight /status endpoint
         final resp = await DioClient.instance
-            .get(ApiEndpoints.assignmentById(widget.sessionId));
-        final status = resp.data['assignment']?['status'] ?? resp.data['status'];
+            .get(ApiEndpoints.assignmentStatus(widget.sessionId));
+        // Response: { "status": "...", "wordCountCurrent": N, "errorMessage": "..." }
+        final status = resp.data['status']?.toString();
         if (status == 'generated') {
           _pollTimer?.cancel();
           if (!mounted) return;
@@ -59,10 +61,14 @@ class _AssignmentGeneratingScreenState extends State<AssignmentGeneratingScreen>
         } else if (status == 'error') {
           _pollTimer?.cancel();
           if (!mounted) return;
-          _showError('Assignment generation failed. Please try again.');
+          final errMsg = resp.data['errorMessage']?.toString();
+          _showError(errMsg?.isNotEmpty == true
+              ? errMsg!
+              : 'Assignment generation failed. Please try again.');
         }
+        // 'draft' or 'generating' → keep polling
       } catch (_) {}
-      if (_pollCount > 60) { _pollTimer?.cancel(); }
+      if (_pollCount > 72) { _pollTimer?.cancel(); } // 6 minutes max
     });
   }
 

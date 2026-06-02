@@ -24,6 +24,12 @@ import '../../features/assignments/screens/create_assignment_screen.dart';
 import '../../features/assignments/screens/assignment_generating_screen.dart';
 import '../../features/assignments/screens/assignment_detail_screen.dart';
 import '../../features/settings/settings_screen.dart';
+import '../../features/settings/faq_screen.dart';
+import '../../features/settings/video_guides_screen.dart';
+import '../../features/settings/change_password_screen.dart';
+import '../../features/profile/screens/add_university_screen.dart';
+import '../../features/profile/screens/add_college_screen.dart';
+import '../../features/profile/screens/add_industry_screen.dart';
 import '../../features/reports/screens/pdf_viewer_screen.dart';
 import '../../features/reports/screens/section_editor_screen.dart';
 import '../storage/secure_storage.dart';
@@ -65,6 +71,12 @@ class AppRoutes {
   static const editIndustry = '/student/profile/edit/industry';
 
   static const settings = '/student/settings';
+  static const changePassword = '/student/settings/change-password';
+  static const faqs = '/student/settings/faqs';
+  static const videoGuides = '/student/settings/video-guides';
+  static const addUniversity = '/student/profile/add/university';
+  static const addCollege = '/student/profile/add/college';
+  static const addIndustry = '/student/profile/add/industry';
 }
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -238,6 +250,38 @@ final appRouter = GoRouter(
       parentNavigatorKey: _rootNavigatorKey,
       path: AppRoutes.settings,
       builder: (context, _) => const SettingsScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: AppRoutes.changePassword,
+      builder: (context, _) => const ChangePasswordScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: AppRoutes.faqs,
+      builder: (context, _) => const FaqScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: AppRoutes.videoGuides,
+      builder: (context, _) => const VideoGuidesScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: AppRoutes.addUniversity,
+      builder: (context, _) => const AddUniversityScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: AppRoutes.addCollege,
+      builder: (_, state) => AddCollegeScreen(
+        preselectedUniversity: state.extra as dynamic,
+      ),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: AppRoutes.addIndustry,
+      builder: (context, _) => const AddIndustryScreen(),
     ),
 
     // ── Shell with bottom nav (tab screens only) ──────────────────────────

@@ -62,18 +62,21 @@ class _CreateReportStep1ScreenState extends State<CreateReportStep1Screen> {
       }
 
       final degreesResp = await DioClient.instance.get(ApiEndpoints.degrees);
-      _degrees = (degreesResp.data['degrees'] ?? degreesResp.data as List? ?? [])
+      // API returns bare array [...]
+      final degList = degreesResp.data is List ? degreesResp.data as List : [];
+      _degrees = degList
+          .whereType<Map>()
           .map<DegreeModel>((d) => DegreeModel.fromJson(Map<String, dynamic>.from(d)))
           .toList();
 
       final indResp = await DioClient.instance
-          .get(ApiEndpoints.industries, queryParameters: {'limit': 30});
-      final indList = indResp.data['industries'] ?? indResp.data;
-      if (indList is List) {
-        _industries = indList
-            .map<IndustryModel>((i) => IndustryModel.fromJson(Map<String, dynamic>.from(i)))
-            .toList();
-      }
+          .get(ApiEndpoints.industries, queryParameters: {'limit': 50});
+      // API returns bare array [...]
+      final indList = indResp.data is List ? indResp.data as List : [];
+      _industries = indList
+          .whereType<Map>()
+          .map<IndustryModel>((i) => IndustryModel.fromJson(Map<String, dynamic>.from(i)))
+          .toList();
 
       // Pre-fill from profile
       if (userStr != null) {
@@ -99,8 +102,10 @@ class _CreateReportStep1ScreenState extends State<CreateReportStep1Screen> {
   Future<void> _loadMajors(String degId) async {
     try {
       final resp = await DioClient.instance
-          .get(ApiEndpoints.majors, queryParameters: {'degree_id': degId});
-      _majors = (resp.data['majors'] ?? resp.data as List? ?? [])
+          .get(ApiEndpoints.majors, queryParameters: {'degree': degId});
+      final majList = resp.data is List ? resp.data as List : [];
+      _majors = majList
+          .whereType<Map>()
           .map<MajorModel>((m) => MajorModel.fromJson(Map<String, dynamic>.from(m)))
           .toList();
       if (mounted) setState(() {});

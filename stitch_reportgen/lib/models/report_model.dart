@@ -22,6 +22,11 @@ class ReportModel {
   final Map<String, dynamic>? industry;
   final Map<String, dynamic>? generatedContent;
   final Map<String, dynamic>? editedContent;
+  final Map<String, dynamic>? generatedTitles;
+  final List<String> selectedWorkKeywords;
+  final String? descriptionSource;
+  final Map<String, List<Map<String, dynamic>>>? sectionImages;
+  final bool imagesEnabled;
   final String? errorMessage;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -50,6 +55,11 @@ class ReportModel {
     this.industry,
     this.generatedContent,
     this.editedContent,
+    this.generatedTitles,
+    this.selectedWorkKeywords = const [],
+    this.descriptionSource,
+    this.sectionImages,
+    this.imagesEnabled = false,
     this.errorMessage,
     this.createdAt,
     this.updatedAt,
@@ -100,10 +110,32 @@ class ReportModel {
       editedContent: json['editedContent'] is Map
           ? Map<String, dynamic>.from(json['editedContent'])
           : null,
+      generatedTitles: json['generatedTitles'] is Map
+          ? Map<String, dynamic>.from(json['generatedTitles'])
+          : null,
+      selectedWorkKeywords: json['selectedWorkKeywords'] is List
+          ? List<String>.from(
+              (json['selectedWorkKeywords'] as List).map((e) => e.toString()))
+          : const [],
+      descriptionSource: json['descriptionSource']?.toString(),
+      sectionImages: _parseSectionImages(json['sectionImages']),
+      imagesEnabled: json['imagesEnabled'] == true,
       errorMessage: json['errorMessage'],
       createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt']) : null,
       updatedAt: json['updatedAt'] != null ? DateTime.tryParse(json['updatedAt']) : null,
     );
+  }
+
+  static Map<String, List<Map<String, dynamic>>>? _parseSectionImages(dynamic raw) {
+    if (raw is! Map) return null;
+    final result = <String, List<Map<String, dynamic>>>{};
+    raw.forEach((k, v) {
+      if (v is List) {
+        result[k.toString()] =
+            v.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+      }
+    });
+    return result;
   }
 
   Map<String, dynamic> toCreateJson() => {

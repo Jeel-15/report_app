@@ -36,7 +36,10 @@ class _AssignmentsListScreenState extends State<AssignmentsListScreen> {
     try {
       final resp = await DioClient.instance.get(ApiEndpoints.assignments);
       final data = resp.data;
-      final list = data is List ? data : (data['items'] ?? data['assignments'] ?? []);
+      // Web returns { "sessions": [...] } or bare array
+      final list = data is List
+          ? data
+          : (data['sessions'] ?? data['items'] ?? data['assignments'] ?? []);
       if (list is List) {
         _assignments = (list as List)
             .map((a) => AssignmentModel.fromJson(Map<String, dynamic>.from(a)))

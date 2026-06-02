@@ -1,13 +1,16 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/storage/secure_storage.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/loading_overlay.dart';
 import '../../../models/resume_model.dart';
+import '../../../models/user_model.dart';
 
 class ResumeEditorScreen extends StatefulWidget {
   final String resumeId;
@@ -21,6 +24,7 @@ class ResumeEditorScreen extends StatefulWidget {
 class _ResumeEditorScreenState extends State<ResumeEditorScreen>
     with SingleTickerProviderStateMixin {
   ResumeModel? _resume;
+  UserModel? _user;
   bool _loading = true;
   bool _saving = false;
   late TabController _tabController;
@@ -53,6 +57,12 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
   }
 
   Future<void> _load() async {
+    // Load user profile for AI enhance context (degree, major, name)
+    try {
+      final str = await SecureStorageService.getUser();
+      if (str != null) _user = UserModel.fromJson(jsonDecode(str));
+    } catch (_) {}
+
     try {
       final resp = await DioClient.instance.get(ApiEndpoints.resumeById(widget.resumeId));
       final data = resp.data['resume'] ?? resp.data;
@@ -81,6 +91,43 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
     _skills = List<String>.from(r.skills);
     _technicalSkills = List<String>.from(r.technicalSkills);
     _personalSkills = List<String>.from(r.personalSkills);
+  }
+
+  // Shows AI Enhance bottom sheet.
+  // context fields (from web API analysis):
+  //   career_objective  → degree, major, studentName
+  //   responsibilities  → position, companyName
+  //   project_description → projectTitle
+  Future<void> _aiEnhance({
+    required String fieldType,
+    required String rawText,
+    required void Function(String enhanced) onResult,
+    Map<String, String> context = const {},
+  }) async {
+    if (rawText.trim().length < 3) {
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        const SnackBar(content: Text('Write something first to enhance')),
+      );
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: this.context,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheetCtx) => _AiEnhanceSheet(
+        fieldType: fieldType,
+        rawText: rawText,
+        context: context,
+        onAccept: (enhanced) {
+          Navigator.pop(sheetCtx);
+          onResult(enhanced);
+        },
+        onDiscard: () => Navigator.pop(sheetCtx),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -221,12 +268,22 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
       ),
       AppSpacing.gapMd,
       OutlinedButton.icon(
-        onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('AI enhancement coming soon'))),
-        icon: const Icon(Icons.auto_awesome, size: 18),
-        label: const Text('AI Enhance'),
+        onPressed: () => _aiEnhance(
+          fieldType: 'career_objective',
+          rawText: _objectiveCtrl.text,
+          context: {
+            'degree': _user?.degree?['name']?.toString() ?? '',
+            'major': _user?.major?['name']?.toString() ?? '',
+            'studentName': _fullNameCtrl.text.trim(),
+          },
+          onResult: (enhanced) =>
+              setState(() => _objectiveCtrl.text = enhanced),
+        ),
+        icon: const Icon(Icons.auto_awesome, size: 18, color: AppColors.primary),
+        label: const Text('AI Enhance ✨'),
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(double.infinity, AppSpacing.buttonHeight),
+          foregroundColor: AppColors.primary,
           shape: RoundedRectangleBorder(borderRadius: AppSpacing.borderRadiusMd),
         ),
       ),
@@ -265,6 +322,12 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
     itemBuilder: (item, i) => _ExperienceForm(
       data: item,
       onChanged: (d) => setState(() => _experience[i] = d),
+      onEnhance: (fieldType, rawText, context, onResult) => _aiEnhance(
+        fieldType: fieldType,
+        rawText: rawText,
+        context: context,
+        onResult: onResult,
+      ),
     ),
   );
 
@@ -280,6 +343,12 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
     itemBuilder: (item, i) => _ProjectForm(
       data: item,
       onChanged: (d) => setState(() => _projects[i] = d),
+      onEnhance: (fieldType, rawText, context, onResult) => _aiEnhance(
+        fieldType: fieldType,
+        rawText: rawText,
+        context: context,
+        onResult: onResult,
+      ),
     ),
   );
 
@@ -432,11 +501,20 @@ class _EducationForm extends StatelessWidget {
   }
 }
 
+// Callback: fieldType, rawText, context, onResult
+typedef _EnhanceFn = Future<void> Function(
+    String, String, Map<String, String>, void Function(String));
+
 class _ExperienceForm extends StatelessWidget {
   final Map<String, dynamic> data;
   final void Function(Map<String, dynamic>) onChanged;
+  final _EnhanceFn? onEnhance;
 
-  const _ExperienceForm({required this.data, required this.onChanged});
+  const _ExperienceForm({
+    required this.data,
+    required this.onChanged,
+    this.onEnhance,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -453,6 +531,26 @@ class _ExperienceForm extends StatelessWidget {
       AppSpacing.gapSm,
       AppTextField(initialValue: data['responsibilities'], label: 'Responsibilities',
           maxLines: 3, onChanged: (v) => upd('responsibilities', v)),
+      if (onEnhance != null)
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () => onEnhance!(
+              'responsibilities',
+              data['responsibilities']?.toString() ?? '',
+              {
+                'position': data['position']?.toString() ?? '',
+                'companyName': data['companyName']?.toString() ?? '',
+              },
+              (enhanced) => upd('responsibilities', enhanced),
+            ),
+            icon: const Icon(Icons.auto_awesome, size: 14, color: AppColors.primary),
+            label: Text('AI Enhance ✨',
+                style: AppTextStyles.labelSmall.copyWith(color: AppColors.primary)),
+            style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
+          ),
+        ),
     ]);
   }
 }
@@ -460,8 +558,13 @@ class _ExperienceForm extends StatelessWidget {
 class _ProjectForm extends StatelessWidget {
   final Map<String, dynamic> data;
   final void Function(Map<String, dynamic>) onChanged;
+  final _EnhanceFn? onEnhance;
 
-  const _ProjectForm({required this.data, required this.onChanged});
+  const _ProjectForm({
+    required this.data,
+    required this.onChanged,
+    this.onEnhance,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -480,6 +583,23 @@ class _ProjectForm extends StatelessWidget {
       AppSpacing.gapSm,
       AppTextField(initialValue: data['description'], label: 'Description',
           maxLines: 3, onChanged: (v) => upd('description', v)),
+      if (onEnhance != null)
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () => onEnhance!(
+              'project_description',
+              data['description']?.toString() ?? '',
+              {'projectTitle': data['title']?.toString() ?? ''},
+              (enhanced) => upd('description', enhanced),
+            ),
+            icon: const Icon(Icons.auto_awesome, size: 14, color: AppColors.primary),
+            label: Text('AI Enhance ✨',
+                style: AppTextStyles.labelSmall.copyWith(color: AppColors.primary)),
+            style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
+          ),
+        ),
     ]);
   }
 }
@@ -525,6 +645,7 @@ class _LanguageForm extends StatelessWidget {
       Expanded(
         child: DropdownButtonFormField<String>(
           value: data['proficiency'] ?? 'Basic',
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Proficiency'),
           items: _levels.map((l) => DropdownMenuItem(value: l, child: Text(l))).toList(),
           onChanged: (v) => onChanged({...data, 'proficiency': v}),
@@ -600,6 +721,213 @@ class _TagsInputState extends State<_TagsInput> {
           ),
         ],
       ],
+    );
+  }
+}
+
+// ── AI Enhance Bottom Sheet ──────────────────────────────────────────────────
+
+class _AiEnhanceSheet extends StatefulWidget {
+  final String fieldType;
+  final String rawText;
+  final Map<String, String> context;
+  final void Function(String enhanced) onAccept;
+  final VoidCallback onDiscard;
+
+  const _AiEnhanceSheet({
+    required this.fieldType,
+    required this.rawText,
+    required this.onAccept,
+    required this.onDiscard,
+    this.context = const {},
+  });
+
+  @override
+  State<_AiEnhanceSheet> createState() => _AiEnhanceSheetState();
+}
+
+class _AiEnhanceSheetState extends State<_AiEnhanceSheet> {
+  String? _enhanced;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _enhance();
+  }
+
+  Future<void> _enhance() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _enhanced = null;
+    });
+    try {
+      final resp = await DioClient.instance.post(
+        ApiEndpoints.aiEnhance,
+        data: {
+          'fieldType': widget.fieldType,
+          'rawText': widget.rawText,
+          if (widget.context.isNotEmpty) 'context': widget.context,
+        },
+      );
+      final success = resp.data['success'] == true;
+      if (!success) {
+        throw Exception(resp.data['error'] ?? 'Enhancement failed');
+      }
+      final text = resp.data['enhanced']?.toString() ?? '';
+      if (text.isEmpty) throw Exception('AI returned empty result. Try again.');
+      setState(() {
+        _enhanced = text;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString().replaceAll('Exception: ', '');
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: AppSpacing.lg,
+        right: AppSpacing.lg,
+        top: AppSpacing.lg,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer,
+                borderRadius: AppSpacing.borderRadiusSm,
+              ),
+              child: const Icon(Icons.auto_awesome,
+                  color: AppColors.primary, size: 18),
+            ),
+            AppSpacing.hGapSm,
+            Text('AI Enhance', style: AppTextStyles.titleLarge),
+            const Spacer(),
+            IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: widget.onDiscard,
+              tooltip: 'Discard',
+            ),
+          ]),
+          AppSpacing.gapMd,
+
+          // Loading state
+          if (_loading) ...[
+            const SizedBox(height: 24),
+            const Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 14),
+                Text('Enhancing your text...'),
+              ]),
+            ),
+            const SizedBox(height: 24),
+          ]
+
+          // Error state
+          else if (_error != null) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.errorContainer,
+                borderRadius: AppSpacing.borderRadiusMd,
+              ),
+              child: Text(_error!,
+                  style: AppTextStyles.bodyMedium
+                      .copyWith(color: AppColors.error)),
+            ),
+            AppSpacing.gapLg,
+            Row(children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: widget.onDiscard,
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: AppSpacing.borderRadiusMd)),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              AppSpacing.hGapMd,
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _enhance,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Retry'),
+                  style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: AppSpacing.borderRadiusMd)),
+                ),
+              ),
+            ]),
+          ]
+
+          // Result state
+          else if (_enhanced != null) ...[
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 240),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer,
+                borderRadius: AppSpacing.borderRadiusMd,
+                border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.25)),
+              ),
+              child: SingleChildScrollView(
+                child: Text(_enhanced!,
+                    style:
+                        AppTextStyles.bodyMedium.copyWith(height: 1.65)),
+              ),
+            ),
+            AppSpacing.gapMd,
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _enhance,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Retry'),
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: AppSpacing.borderRadiusMd)),
+                ),
+              ),
+              AppSpacing.hGapMd,
+              Expanded(
+                flex: 2,
+                child: ElevatedButton.icon(
+                  onPressed: () => widget.onAccept(_enhanced!),
+                  icon: const Icon(Icons.check, size: 16),
+                  label: const Text('Use This'),
+                  style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: AppSpacing.borderRadiusMd)),
+                ),
+              ),
+            ]),
+          ],
+
+          AppSpacing.gapSm,
+        ],
+      ),
     );
   }
 }

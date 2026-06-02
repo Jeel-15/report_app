@@ -212,13 +212,13 @@ class _QuickActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = [
       (Icons.description_rounded, 'New Report', AppColors.primaryContainer,
-          AppColors.primary, AppRoutes.createReportStep1),
+          AppColors.primary, AppRoutes.createReportStep1, true),
       (Icons.article_rounded, 'New Resume', AppColors.successContainer,
-          AppColors.success, AppRoutes.resumes),
+          AppColors.success, AppRoutes.resumes, false),
       (Icons.edit_note_rounded, 'Assignment', AppColors.tertiaryContainer,
-          AppColors.tertiary, AppRoutes.createAssignment),
+          AppColors.tertiary, AppRoutes.createAssignment, true),
       (Icons.person_rounded, 'Profile', AppColors.secondaryContainer,
-          AppColors.secondary, AppRoutes.profile),
+          AppColors.secondary, AppRoutes.profile, false),
     ];
 
     return GridView.count(
@@ -229,12 +229,12 @@ class _QuickActions extends StatelessWidget {
       mainAxisSpacing: AppSpacing.md,
       childAspectRatio: 2.4,
       children: actions.map((a) {
-        final (icon, label, bgColor, iconColor, route) = a;
+        final (icon, label, bgColor, iconColor, route, shouldPush) = a;
         return AppCard(
           backgroundColor: bgColor,
           border: Border.all(color: Colors.transparent),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          onTap: () => context.go(route),
+          onTap: () => shouldPush ? context.push(route) : context.go(route),
           child: Row(
             children: [
               Icon(icon, color: iconColor, size: 24),

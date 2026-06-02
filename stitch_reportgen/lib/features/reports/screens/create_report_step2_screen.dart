@@ -37,13 +37,16 @@ class _CreateReportStep2ScreenState extends State<CreateReportStep2Screen> {
       final majorId = (widget.step1Data['major'] as Map?)?['_id']?.toString() ?? '';
       if (majorId.isEmpty) return;
       final resp = await DioClient.instance
-          .get(ApiEndpoints.workKeywords, queryParameters: {'major_id': majorId});
-      final list = resp.data['keywords'] ?? resp.data;
-      if (list is List) {
-        setState(() {
-          _suggestedKeywords = list.take(15).map<String>((k) => k['keyword']?.toString() ?? '').where((s) => s.isNotEmpty).toList();
-        });
-      }
+          .get(ApiEndpoints.workKeywords, queryParameters: {'major': majorId});
+      // API returns bare array [...]
+      final list = resp.data is List ? resp.data as List : [];
+      setState(() {
+        _suggestedKeywords = list
+            .take(20)
+            .map<String>((k) => k['keyword']?.toString() ?? '')
+            .where((s) => s.isNotEmpty)
+            .toList();
+      });
     } catch (_) {}
   }
 

@@ -40,7 +40,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     try {
       final resp = await DioClient.instance
           .get(ApiEndpoints.assignmentById(widget.sessionId));
-      final data = resp.data['assignment'] ?? resp.data;
+      // Web returns { "session": {...} }  (not "assignment")
+      final data = resp.data['session'] ??
+          resp.data['assignment'] ??
+          resp.data;
       _assignment =
           AssignmentModel.fromJson(Map<String, dynamic>.from(data));
     } catch (_) {}
@@ -107,9 +110,50 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
         actions: [
           IconButton(icon: const Icon(Icons.copy_outlined), onPressed: _clone),
           PopupMenuButton<String>(
-            onSelected: (v) {},
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'delete', child: Text('Delete')),
+            onSelected: (v) async {
+              if (v == 'delete') {
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    title: const Text('Delete Assignment'),
+                    content: const Text('Permanently delete this assignment?'),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: AppSpacing.borderRadiusLg),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Cancel')),
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        style: TextButton.styleFrom(
+                            foregroundColor: AppColors.error),
+                        child: const Text('Delete'),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirm != true || !context.mounted) return;
+                try {
+                  await DioClient.instance
+                      .delete(ApiEndpoints.assignmentById(widget.sessionId));
+                  if (!context.mounted) return;
+                  context.go(AppRoutes.assignments);
+                } catch (_) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Delete failed.')));
+                }
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'delete',
+                child: Row(children: [
+                  Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                  SizedBox(width: 8),
+                  Text('Delete', style: TextStyle(color: Colors.red)),
+                ]),
+              ),
             ],
           ),
         ],

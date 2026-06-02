@@ -33,6 +33,7 @@ class ApiEndpoints {
 
   // Reports
   static const reports = '/api/reports/my';
+  static const createReport = '/api/reports/';
   static String reportById(String id) => '/api/reports/$id';
   static String reportGenerate(String id) => '/api/reports/$id/generate';
   static String reportPdf(String id) => '/api/reports/$id/pdf';
@@ -51,17 +52,26 @@ class ApiEndpoints {
   // Assignments
   static const assignments = '/api/student/assignments';
   static String assignmentById(String id) => '/api/student/assignments/$id';
+  static String assignmentGenerate(String id) =>
+      '/api/student/assignments/$id/generate';
+  static String assignmentStatus(String id) =>
+      '/api/student/assignments/$id/status';
   static String assignmentClone(String id) =>
       '/api/student/assignments/$id/clone';
   static String assignmentRefine(String id) =>
       '/api/student/assignments/$id/chat';
+  static String assignmentSectionRewrite(String id, String sectionKey) =>
+      '/api/student/assignments/$id/sections/$sectionKey/rewrite';
 
   // Upload
   static const uploadUniversityLogo = '/api/upload/logo/university';
   static const uploadCollegeLogo = '/api/upload/logo/college';
   static const uploadResumePhoto = '/api/upload/resume-photo';
 
-  // Public student endpoints (new - to be added to web)
+  // AI Enhance
+  static const aiEnhance = '/api/student/ai-enhance';
+
+  // Public student endpoints
   static const videoGuides = '/api/student/video-guides';
   static const faqs = '/api/student/faqs';
 

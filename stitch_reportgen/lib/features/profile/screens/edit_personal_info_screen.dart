@@ -19,6 +19,7 @@ class EditPersonalInfoScreen extends StatefulWidget {
 }
 
 class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
+  final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _whatsappCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
@@ -42,6 +43,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       final str = await SecureStorageService.getUser();
       if (str != null) {
         final u = UserModel.fromJson(jsonDecode(str));
+        _nameCtrl.text = u.name;
         _phoneCtrl.text = u.phone ?? '';
         _whatsappCtrl.text = u.whatsapp ?? '';
         _cityCtrl.text = u.villageCityName ?? '';
@@ -61,9 +63,11 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       final resp = await DioClient.instance.put(
         ApiEndpoints.studentProfilePersonal,
         data: {
+          'name': _nameCtrl.text.trim(),
           'phone': _phoneCtrl.text.trim(),
           'whatsapp': _whatsappCtrl.text.trim(),
           'gender': _gender,
+          'semester': _semesterCtrl.text.trim(),
           'villageCityName': _cityCtrl.text.trim(),
           'tehsil': _tehsilCtrl.text.trim(),
           'district': _districtCtrl.text.trim(),
@@ -88,6 +92,7 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
 
   @override
   void dispose() {
+    _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _whatsappCtrl.dispose();
     _cityCtrl.dispose();
@@ -122,6 +127,17 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
+          Text('Name', style: AppTextStyles.titleMedium.copyWith(color: AppColors.outline)),
+          AppSpacing.gapMd,
+          AppTextField(
+            controller: _nameCtrl,
+            label: 'Full Name *',
+            hint: 'Jeel Patel',
+            prefixIcon: const Icon(Icons.badge_outlined, size: 20),
+            textInputAction: TextInputAction.next,
+          ),
+          AppSpacing.gapXl,
+
           Text('Contact', style: AppTextStyles.titleMedium.copyWith(color: AppColors.outline)),
           AppSpacing.gapMd,
           AppTextField(

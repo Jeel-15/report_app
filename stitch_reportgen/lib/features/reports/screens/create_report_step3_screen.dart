@@ -35,6 +35,7 @@ class _CreateReportStep3ScreenState extends State<CreateReportStep3Screen> {
   Future<void> _generate() async {
     setState(() => _generating = true);
     try {
+      final selectedKeywords = _d['selectedWorkKeywords'];
       final body = <String, dynamic>{
         if (_d['degree'] != null) 'degree': (_d['degree'] as Map)['_id'],
         if (_d['major'] != null) 'major': (_d['major'] as Map)['_id'],
@@ -51,11 +52,19 @@ class _CreateReportStep3ScreenState extends State<CreateReportStep3Screen> {
         if (_str('duration') != null) 'duration': _str('duration'),
         if (_str('startDate') != null) 'startDate': _str('startDate'),
         if (_str('endDate') != null) 'endDate': _str('endDate'),
+        if (selectedKeywords is List && selectedKeywords.isNotEmpty)
+          'selectedWorkKeywords': selectedKeywords,
+        'descriptionSource': (selectedKeywords is List && selectedKeywords.isNotEmpty)
+            ? 'keywords'
+            : 'legacy',
       };
-      final createResp = await DioClient.instance.post(ApiEndpoints.reports, data: body);
-      final reportId = (createResp.data['report']?['_id'] ?? createResp.data['_id'])?.toString();
-      if (reportId == null) throw Exception('No report ID');
-      await DioClient.instance.post(ApiEndpoints.reportGenerate(reportId));
+      final createResp = await DioClient.instance.post(ApiEndpoints.createReport, data: body);
+      // Backend returns: { "message": "Generating...", "reportId": "abc123" }
+      final reportId = createResp.data['reportId']?.toString()
+          ?? createResp.data['report']?['_id']?.toString()
+          ?? createResp.data['_id']?.toString();
+      if (reportId == null) throw Exception('No report ID received');
+      // Generation starts automatically — no separate trigger needed
       if (!mounted) return;
       context.push(AppRoutes.reportGenerating(reportId));
     } catch (e) {
