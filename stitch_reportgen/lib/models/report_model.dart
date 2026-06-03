@@ -121,8 +121,8 @@ class ReportModel {
       sectionImages: _parseSectionImages(json['sectionImages']),
       imagesEnabled: json['imagesEnabled'] == true,
       errorMessage: json['errorMessage'],
-      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt']) : null,
-      updatedAt: json['updatedAt'] != null ? DateTime.tryParse(json['updatedAt']) : null,
+      createdAt: json['createdAt'] != null ? DateTime.tryParse('${json['createdAt']}Z')?.toLocal() : null,
+      updatedAt: json['updatedAt'] != null ? DateTime.tryParse('${json['updatedAt']}Z')?.toLocal() : null,
     );
   }
 

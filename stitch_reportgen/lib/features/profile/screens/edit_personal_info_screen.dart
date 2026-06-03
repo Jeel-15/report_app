@@ -51,7 +51,10 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
         _districtCtrl.text = u.district ?? '';
         _stateCtrl.text = u.state ?? '';
         _semesterCtrl.text = u.semester ?? '';
-        _gender = u.gender;
+        const validGenders = {'male', 'female', 'transgender', 'other'};
+        _gender = (u.gender != null && validGenders.contains(u.gender))
+            ? u.gender
+            : null;
       }
     } catch (_) {}
     if (mounted) setState(() => _loading = false);

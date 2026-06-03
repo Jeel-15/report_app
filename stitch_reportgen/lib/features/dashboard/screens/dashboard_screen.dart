@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_colors.dart';
@@ -185,7 +185,7 @@ class _ProfileBanner extends StatelessWidget {
                 ),
               ),
               TextButton(
-                onPressed: () => context.push(AppRoutes.editPersonal),
+                onPressed: () => context.go(AppRoutes.profile),
                 style: TextButton.styleFrom(padding: EdgeInsets.zero),
                 child: const Text('Complete Now →'),
               ),

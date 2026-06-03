@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
@@ -11,6 +12,26 @@ import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/loading_overlay.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../models/assignment_model.dart';
+
+final _mdStyleSheet = MarkdownStyleSheet(
+  p: AppTextStyles.bodyMedium,
+  h1: AppTextStyles.titleLarge.copyWith(color: AppColors.primary),
+  h2: AppTextStyles.titleMedium.copyWith(color: AppColors.primary),
+  h3: AppTextStyles.labelLarge
+      .copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+  strong: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w700),
+  em: AppTextStyles.bodyMedium.copyWith(fontStyle: FontStyle.italic),
+  code: AppTextStyles.bodySmall.copyWith(
+    fontFamily: 'monospace',
+    backgroundColor: AppColors.surfaceContainer,
+  ),
+  blockquoteDecoration: BoxDecoration(
+    border: Border(
+        left: BorderSide(color: AppColors.primary.withValues(alpha: 0.4), width: 3)),
+    color: AppColors.primaryContainer.withValues(alpha: 0.3),
+  ),
+  listBullet: AppTextStyles.bodyMedium,
+);
 
 class AssignmentDetailScreen extends StatefulWidget {
   final String sessionId;
@@ -108,6 +129,13 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       appBar: AppBar(
         title: Text(a.title ?? 'Assignment', overflow: TextOverflow.ellipsis),
         actions: [
+          if (a.isGenerated)
+            IconButton(
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              tooltip: 'View PDF',
+              onPressed: () => context.push(
+                  AppRoutes.assignmentPdfViewer(widget.sessionId)),
+            ),
           IconButton(icon: const Icon(Icons.copy_outlined), onPressed: _clone),
           PopupMenuButton<String>(
             onSelected: (v) async {
@@ -208,31 +236,47 @@ class _ContentTab extends StatelessWidget {
         ),
         AppSpacing.gapMd,
 
-        if (a.fullContentMarkdown != null) ...[
+        if (a.fullContentMarkdown != null &&
+            a.fullContentMarkdown!.isNotEmpty) ...[
           AppCard(
-            child: Text(a.fullContentMarkdown!,
-                style: AppTextStyles.bodyMedium),
+            child: MarkdownBody(
+              data: a.fullContentMarkdown!,
+              styleSheet: _mdStyleSheet,
+              shrinkWrap: true,
+            ),
           ),
         ] else if (sections != null && sections.isNotEmpty) ...[
-          ...sections.map((s) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (s['title'] != null)
-                        Text(s['title'].toString(),
-                            style: AppTextStyles.titleMedium.copyWith(
-                                color: AppColors.primary)),
-                      if (s['content'] != null) ...[
-                        AppSpacing.gapSm,
-                        Text(s['content'].toString(),
-                            style: AppTextStyles.bodyMedium),
-                      ],
+          ...sections.map((s) {
+            final title = s['title']?.toString();
+            // Backend stores content as content_markdown or content
+            final content = (s['content_markdown'] ?? s['content'])?.toString() ?? '';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (title != null && title.isNotEmpty) ...[
+                      Text(
+                        title,
+                        style: AppTextStyles.titleMedium
+                            .copyWith(color: AppColors.primary),
+                      ),
+                      AppSpacing.gapSm,
+                      const Divider(height: 1),
+                      AppSpacing.gapSm,
                     ],
-                  ),
+                    if (content.isNotEmpty)
+                      MarkdownBody(
+                        data: content,
+                        styleSheet: _mdStyleSheet,
+                        shrinkWrap: true,
+                      ),
+                  ],
                 ),
-              )),
+              ),
+            );
+          }),
         ] else ...[
           const Center(
             child: Padding(
@@ -303,7 +347,7 @@ class _RefineTab extends StatelessWidget {
                           borderRadius: AppSpacing.borderRadiusMd,
                         ),
                         child: Text(
-                          msg['content']?.toString() ?? '',
+                          (msg['message'] ?? msg['content'])?.toString() ?? '',
                           style: AppTextStyles.bodyMedium,
                         ),
                       ),

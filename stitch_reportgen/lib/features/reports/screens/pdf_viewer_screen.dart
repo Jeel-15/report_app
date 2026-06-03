@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_pdfview/flutter_pdfview.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../core/constants/app_colors.dart';
@@ -10,17 +11,19 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/widgets/app_button.dart';
 
-enum PdfType { report, resume }
+enum PdfType { report, resume, assignment }
 
 class PdfViewerScreen extends StatefulWidget {
   final String? reportId;
   final String? resumeId;
+  final String? assignmentId;
   final PdfType type;
 
   const PdfViewerScreen({
     super.key,
     this.reportId,
     this.resumeId,
+    this.assignmentId,
     required this.type,
   });
 
@@ -29,10 +32,16 @@ class PdfViewerScreen extends StatefulWidget {
 }
 
 class _PdfViewerScreenState extends State<PdfViewerScreen> {
-  _Status _status = _Status.loading;
+  _Status _status = _Status.downloading;
   String? _errorMsg;
   double _progress = 0;
-  File? _file;
+  String? _filePath;
+
+  // PDF view state
+  PDFViewController? _pdfController;
+  int _currentPage = 1;
+  int _totalPages = 0;
+  bool _pdfLoading = true;
 
   @override
   void initState() {
@@ -40,32 +49,41 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     _downloadPdf();
   }
 
-  String get _endpoint {
-    return widget.type == PdfType.report
-        ? ApiEndpoints.reportPdf(widget.reportId!)
-        : ApiEndpoints.resumePdf(widget.resumeId!);
-  }
+  String get _endpoint => switch (widget.type) {
+        PdfType.report => ApiEndpoints.reportPdf(widget.reportId!),
+        PdfType.resume => ApiEndpoints.resumePdf(widget.resumeId!),
+        PdfType.assignment => ApiEndpoints.assignmentPdf(widget.assignmentId!),
+      };
 
-  String get _title =>
-      widget.type == PdfType.report ? 'Report PDF' : 'Resume PDF';
+  String get _title => switch (widget.type) {
+        PdfType.report => 'Report PDF',
+        PdfType.resume => 'Resume PDF',
+        PdfType.assignment => 'Assignment PDF',
+      };
+
+  String get _docId =>
+      widget.reportId ?? widget.resumeId ?? widget.assignmentId ?? 'file';
 
   Future<void> _downloadPdf() async {
     setState(() {
-      _status = _Status.loading;
+      _status = _Status.downloading;
       _progress = 0;
       _errorMsg = null;
+      _pdfLoading = true;
+      _currentPage = 1;
+      _totalPages = 0;
     });
 
     try {
       final tempDir = await getTemporaryDirectory();
-      final id = widget.reportId ?? widget.resumeId ?? 'file';
-      final filePath = '${tempDir.path}/stitch_${widget.type.name}_$id.pdf';
+      final filePath =
+          '${tempDir.path}/stitch_${widget.type.name}_$_docId.pdf';
 
       await DioClient.instance.download(
         _endpoint,
         filePath,
         onReceiveProgress: (received, total) {
-          if (total > 0) {
+          if (total > 0 && mounted) {
             setState(() => _progress = received / total);
           }
         },
@@ -80,64 +98,238 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
         throw Exception('PDF file is empty or invalid');
       }
 
-      setState(() {
-        _file = file;
-        _status = _Status.ready;
-      });
-
-      // Auto-open with system PDF reader
-      await _openFile();
+      if (mounted) {
+        setState(() {
+          _filePath = filePath;
+          _status = _Status.viewing;
+        });
+      }
     } catch (e) {
-      setState(() {
-        _status = _Status.error;
-        _errorMsg = 'Could not generate PDF. Make sure your report is fully generated.';
-      });
+      if (mounted) {
+        setState(() {
+          _status = _Status.error;
+          _errorMsg =
+              'Could not generate PDF. Make sure your document is fully generated.';
+        });
+      }
     }
   }
 
-  Future<void> _openFile() async {
-    if (_file == null) return;
-    final result = await OpenFilex.open(_file!.path, type: 'application/pdf');
+  // Opens with system PDF reader (for saving/sharing)
+  Future<void> _openExternal() async {
+    if (_filePath == null) return;
+    final result = await OpenFilex.open(_filePath!, type: 'application/pdf');
     if (result.type != ResultType.done && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No PDF reader found. Please install one.')),
+        const SnackBar(
+            content: Text('No PDF reader found. Please install one.')),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final isViewing = _status == _Status.viewing;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor:
+          isViewing ? const Color(0xFF2A2A2A) : AppColors.background,
       appBar: AppBar(
-        title: Text(_title),
+        backgroundColor:
+            isViewing ? const Color(0xFF1A1A1A) : AppColors.background,
+        foregroundColor: isViewing ? Colors.white : AppColors.onBackground,
+        title: Text(
+          _title,
+          style: TextStyle(
+              color: isViewing ? Colors.white : AppColors.onBackground),
+        ),
+        elevation: isViewing ? 0 : null,
         actions: [
-          if (_status == _Status.ready)
+          if (isViewing)
             IconButton(
               icon: const Icon(Icons.open_in_new_rounded),
-              tooltip: 'Open in PDF reader',
-              onPressed: _openFile,
+              tooltip: 'Open in PDF app / Save',
+              color: Colors.white70,
+              onPressed: _openExternal,
             ),
         ],
       ),
       body: switch (_status) {
-        _Status.loading => _LoadingView(progress: _progress),
-        _Status.ready => _ReadyView(onOpen: _openFile, onRetry: _downloadPdf),
+        _Status.downloading => _DownloadingView(progress: _progress),
+        _Status.viewing => _buildPdfViewer(),
         _Status.error => _ErrorView(
-            message: _errorMsg ?? 'Something went wrong',
+            message: _errorMsg ?? 'Something went wrong.',
             onRetry: _downloadPdf,
           ),
       },
     );
   }
+
+  Widget _buildPdfViewer() {
+    return Stack(
+      children: [
+        // PDF content
+        PDFView(
+          filePath: _filePath!,
+          enableSwipe: true,
+          swipeHorizontal: false,
+          autoSpacing: true,
+          pageFling: false,
+          pageSnap: false,
+          fitPolicy: FitPolicy.WIDTH,
+          backgroundColor: const Color(0xFF2A2A2A),
+          onRender: (pages) {
+            if (mounted) {
+              setState(() {
+                _totalPages = pages ?? 0;
+                _pdfLoading = false;
+              });
+            }
+          },
+          onViewCreated: (controller) {
+            _pdfController = controller;
+          },
+          onPageChanged: (page, _) {
+            if (mounted) setState(() => _currentPage = (page ?? 0) + 1);
+          },
+          onError: (_) {
+            if (mounted) {
+              setState(() {
+                _status = _Status.error;
+                _errorMsg = 'Error loading PDF. Try again.';
+              });
+            }
+          },
+        ),
+
+        // Rendering spinner overlay (briefly shown while PDF renders)
+        if (_pdfLoading)
+          Container(
+            color: const Color(0xFF2A2A2A),
+            child: const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: AppColors.primary),
+                  SizedBox(height: 16),
+                  Text(
+                    'Rendering PDF...',
+                    style: TextStyle(color: Colors.white70, fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // Floating bottom control pill
+        if (!_pdfLoading)
+          Positioned(
+            bottom: 24,
+            left: 24,
+            right: 24,
+            child: Center(
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.82),
+                  borderRadius: BorderRadius.circular(40),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      blurRadius: 20,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Prev page
+                    _PillButton(
+                      icon: Icons.chevron_left_rounded,
+                      enabled: _currentPage > 1,
+                      onTap: () =>
+                          _pdfController?.setPage(_currentPage - 2),
+                    ),
+                    const SizedBox(width: 8),
+                    // Page counter
+                    Text(
+                      _totalPages > 0
+                          ? '$_currentPage / $_totalPages'
+                          : '—',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Next page
+                    _PillButton(
+                      icon: Icons.chevron_right_rounded,
+                      enabled:
+                          _totalPages > 0 && _currentPage < _totalPages,
+                      onTap: () => _pdfController?.setPage(_currentPage),
+                    ),
+                    const SizedBox(width: 12),
+                    Container(
+                        width: 1, height: 20, color: Colors.white24),
+                    const SizedBox(width: 12),
+                    // Download / Open external
+                    _PillButton(
+                      icon: Icons.download_rounded,
+                      enabled: true,
+                      onTap: _openExternal,
+                      tooltip: 'Save / Open in PDF app',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
-enum _Status { loading, ready, error }
+enum _Status { downloading, viewing, error }
 
-class _LoadingView extends StatelessWidget {
+class _PillButton extends StatelessWidget {
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback? onTap;
+  final String? tooltip;
+
+  const _PillButton({
+    required this.icon,
+    required this.enabled,
+    this.onTap,
+    this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = GestureDetector(
+      onTap: enabled ? onTap : null,
+      child: Icon(
+        icon,
+        color: enabled ? Colors.white : Colors.white30,
+        size: 22,
+      ),
+    );
+    if (tooltip != null) return Tooltip(message: tooltip!, child: btn);
+    return btn;
+  }
+}
+
+// ─── Loading (download in progress) ─────────────────────────────────────────
+
+class _DownloadingView extends StatelessWidget {
   final double progress;
 
-  const _LoadingView({required this.progress});
+  const _DownloadingView({required this.progress});
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +342,7 @@ class _LoadingView extends StatelessWidget {
             Container(
               width: 100,
               height: 100,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: AppColors.primaryContainer,
                 shape: BoxShape.circle,
               ),
@@ -165,7 +357,8 @@ class _LoadingView extends StatelessWidget {
             AppSpacing.gapSm,
             Text(
               'This may take a moment',
-              style: AppTextStyles.bodyMedium.copyWith(color: AppColors.outline),
+              style:
+                  AppTextStyles.bodyMedium.copyWith(color: AppColors.outline),
             ),
             AppSpacing.gapLg,
             ClipRRect(
@@ -193,60 +386,7 @@ class _LoadingView extends StatelessWidget {
   }
 }
 
-class _ReadyView extends StatelessWidget {
-  final VoidCallback onOpen;
-  final VoidCallback onRetry;
-
-  const _ReadyView({required this.onOpen, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                color: AppColors.successContainer,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.check_circle_rounded,
-                size: 48,
-                color: AppColors.success,
-              ),
-            ),
-            AppSpacing.gapXl,
-            Text('PDF Ready!', style: AppTextStyles.titleLarge),
-            AppSpacing.gapSm,
-            Text(
-              'Your PDF has been generated and should open automatically. If it didn\'t, tap below.',
-              style:
-                  AppTextStyles.bodyMedium.copyWith(color: AppColors.outline),
-              textAlign: TextAlign.center,
-            ),
-            AppSpacing.gapXl,
-            AppButton(
-              label: 'Open PDF',
-              onPressed: onOpen,
-              icon: Icons.open_in_new_rounded,
-            ),
-            AppSpacing.gapMd,
-            AppButton(
-              label: 'Generate Again',
-              variant: AppButtonVariant.outline,
-              onPressed: onRetry,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+// ─── Error state ─────────────────────────────────────────────────────────────
 
 class _ErrorView extends StatelessWidget {
   final String message;
@@ -265,23 +405,20 @@ class _ErrorView extends StatelessWidget {
             Container(
               width: 100,
               height: 100,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: AppColors.errorContainer,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
-                Icons.error_outline_rounded,
-                size: 48,
-                color: AppColors.error,
-              ),
+              child: const Icon(Icons.error_outline_rounded,
+                  size: 48, color: AppColors.error),
             ),
             AppSpacing.gapXl,
             Text('PDF Error', style: AppTextStyles.titleLarge),
             AppSpacing.gapSm,
             Text(
               message,
-              style:
-                  AppTextStyles.bodyMedium.copyWith(color: AppColors.outline),
+              style: AppTextStyles.bodyMedium
+                  .copyWith(color: AppColors.outline),
               textAlign: TextAlign.center,
             ),
             AppSpacing.gapXl,

@@ -87,20 +87,15 @@ class UserModel {
 
   bool get isAdmin => role == 'admin';
 
+  // Matches backend's _is_profile_complete() — same 6 fields
   int get profileCompletionPercent {
     final fields = [
       name.isNotEmpty,
-      phone != null && phone!.isNotEmpty,
-      gender != null && gender!.isNotEmpty,
-      degree != null,
-      major != null,
       college != null,
       university != null,
-      rollNumber != null && rollNumber!.isNotEmpty,
-      enrollmentNumber != null && enrollmentNumber!.isNotEmpty,
-      semester != null && semester!.isNotEmpty,
+      degree != null,
+      major != null,
       industry != null,
-      supervisorName != null && supervisorName!.isNotEmpty,
     ];
     final filled = fields.where((f) => f).length;
     return ((filled / fields.length) * 100).round();
@@ -151,7 +146,7 @@ class UserModel {
           : null,
       universityLogoOverride: json['universityLogoOverride'],
       collegeLogoOverride: json['collegeLogoOverride'],
-      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt']) : null,
+      createdAt: json['createdAt'] != null ? DateTime.tryParse('${json['createdAt']}Z')?.toLocal() : null,
     );
   }
 

@@ -1,10 +1,15 @@
 import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
@@ -38,6 +43,10 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
   final _linkedinCtrl = TextEditingController();
   final _githubCtrl = TextEditingController();
   final _objectiveCtrl = TextEditingController();
+
+  // Photo
+  String? _photoUrl;
+  bool _uploadingPhoto = false;
 
   // Mutable lists for sections
   List<Map<String, dynamic>> _education = [];
@@ -83,6 +92,7 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
     _linkedinCtrl.text = r.linkedinUrl ?? '';
     _githubCtrl.text = r.githubUrl ?? '';
     _objectiveCtrl.text = r.careerObjectiveRaw ?? '';
+    _photoUrl = r.photoUrl;
     _education = r.education.map((e) => e.toJson()).toList();
     _experience = r.experience.map((e) => e.toJson()).toList();
     _projects = r.projects.map((e) => e.toJson()).toList();
@@ -130,10 +140,40 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
     );
   }
 
-  Future<void> _save() async {
-    setState(() => _saving = true);
+  String _resolvePhotoUrl(String path) {
+    if (path.startsWith('http')) return path;
+    final base = dotenv.env['BASE_URL'] ?? 'http://10.0.2.2:5000';
+    return '$base$path';
+  }
+
+  Future<void> _pickAndUploadPhoto() async {
+    final picker = ImagePicker();
+    final file = await picker.pickImage(
+        source: ImageSource.gallery, imageQuality: 85, maxWidth: 800);
+    if (file == null || !mounted) return;
+
+    setState(() => _uploadingPhoto = true);
     try {
-      await DioClient.instance.put(ApiEndpoints.resumeById(widget.resumeId), data: {
+      final formData = FormData.fromMap({
+        'photo': await MultipartFile.fromFile(file.path, filename: file.name),
+      });
+      final resp = await DioClient.instance
+          .post(ApiEndpoints.uploadResumePhoto, data: formData);
+      // Upload endpoint returns {"path": "/uploads/resumes/uuid.png"}
+      final url = resp.data['path']?.toString();
+      if (url != null && mounted) setState(() => _photoUrl = url);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo upload failed. Try again.')),
+        );
+      }
+    }
+    if (mounted) setState(() => _uploadingPhoto = false);
+  }
+
+  // Collects current form state — used by both _save and _openPreview
+  Map<String, dynamic> _buildResumeData() => {
         'title': _titleCtrl.text.trim(),
         'fullName': _fullNameCtrl.text.trim(),
         'email': _emailCtrl.text.trim(),
@@ -142,6 +182,7 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
         'linkedinUrl': _linkedinCtrl.text.trim(),
         'githubUrl': _githubCtrl.text.trim(),
         'careerObjectiveRaw': _objectiveCtrl.text.trim(),
+        if (_photoUrl != null) 'photoUrl': _photoUrl,
         'education': _education,
         'experience': _experience,
         'projects': _projects,
@@ -150,7 +191,20 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
         'skills': _skills,
         'technicalSkills': _technicalSkills,
         'personalSkills': _personalSkills,
-      });
+      };
+
+  void _openPreview() {
+    context.push(
+      AppRoutes.resumePreview(widget.resumeId),
+      extra: {'data': _buildResumeData()},
+    );
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await DioClient.instance.put(
+          ApiEndpoints.resumeById(widget.resumeId), data: _buildResumeData());
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Resume saved!')));
@@ -180,6 +234,11 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
       appBar: AppBar(
         title: Text(_titleCtrl.text.isEmpty ? 'Resume Editor' : _titleCtrl.text),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.visibility_outlined),
+            tooltip: 'Live Preview',
+            onPressed: _openPreview,
+          ),
           TextButton(
             onPressed: _saving ? null : _save,
             child: _saving
@@ -226,6 +285,70 @@ class _ResumeEditorScreenState extends State<ResumeEditorScreen>
   Widget _personalTab() => ListView(
     padding: const EdgeInsets.all(AppSpacing.md),
     children: [
+      // ── Profile Photo ──────────────────────────────────────────────────
+      Center(
+        child: Column(
+          children: [
+            GestureDetector(
+              onTap: _uploadingPhoto ? null : _pickAndUploadPhoto,
+              child: Stack(
+                children: [
+                  CircleAvatar(
+                    radius: 52,
+                    backgroundColor: AppColors.surfaceContainer,
+                    backgroundImage: _photoUrl != null
+                        ? NetworkImage(_resolvePhotoUrl(_photoUrl!))
+                        : null,
+                    child: _photoUrl == null
+                        ? const Icon(Icons.person_outline,
+                            size: 44, color: AppColors.outline)
+                        : null,
+                  ),
+                  Positioned(
+                    bottom: 0,
+                    right: 0,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                      child: _uploadingPhoto
+                          ? const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.camera_alt,
+                              size: 16, color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.gapSm,
+            Text(
+              _photoUrl != null ? 'Tap to change photo' : 'Tap to add photo',
+              style: AppTextStyles.labelSmall.copyWith(color: AppColors.outline),
+            ),
+            if (_photoUrl != null) ...[
+              AppSpacing.gapXs,
+              GestureDetector(
+                onTap: () => setState(() => _photoUrl = null),
+                child: Text(
+                  'Remove photo',
+                  style: AppTextStyles.labelSmall
+                      .copyWith(color: AppColors.error),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      AppSpacing.gapXl,
+      // ── Text fields ────────────────────────────────────────────────────
       AppTextField(controller: _titleCtrl, label: 'Resume Title', hint: 'My Resume'),
       AppSpacing.gapMd,
       AppTextField(controller: _fullNameCtrl, label: 'Full Name *',

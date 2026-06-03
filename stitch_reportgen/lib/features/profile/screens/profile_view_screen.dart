@@ -56,7 +56,10 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined),
-            onPressed: () => context.push(AppRoutes.editPersonal),
+            onPressed: () async {
+              await context.push(AppRoutes.editPersonal);
+              if (mounted) _load();
+            },
           ),
         ],
       ),
@@ -120,7 +123,10 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
 
             _InfoCard(
               title: 'Personal Info',
-              onEdit: () => context.push(AppRoutes.editPersonal),
+              onEdit: () async {
+                await context.push(AppRoutes.editPersonal);
+                if (mounted) _load();
+              },
               rows: [
                 _InfoRow('Phone', u.phone),
                 _InfoRow('WhatsApp', u.whatsapp),
@@ -131,7 +137,10 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
             AppSpacing.gapMd,
             _InfoCard(
               title: 'Academic Info',
-              onEdit: () => context.push(AppRoutes.editAcademic),
+              onEdit: () async {
+                await context.push(AppRoutes.editAcademic);
+                if (mounted) _load();
+              },
               rows: [
                 _InfoRow('University', u.university?['name']),
                 _InfoRow('College', u.college?['name']),
@@ -145,11 +154,26 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
             AppSpacing.gapMd,
             _InfoCard(
               title: 'Internship Info',
-              onEdit: () => context.push(AppRoutes.editIndustry),
+              onEdit: () async {
+                await context.push(AppRoutes.editIndustry);
+                if (mounted) _load();
+              },
               rows: [
                 _InfoRow('Company', u.industry?['name']),
-                _InfoRow('Type', u.industryType),
-                _InfoRow('Location', u.industryVillageCityName),
+                // If user customized industry details, show their custom values.
+                // Otherwise show master industry data from the reference.
+                _InfoRow(
+                  'Type',
+                  u.industryProfileCustomized == true
+                      ? u.industryType
+                      : u.industry?['industryType'] as String?,
+                ),
+                _InfoRow(
+                  'Location',
+                  u.industryProfileCustomized == true
+                      ? u.industryVillageCityName
+                      : u.industry?['villageCityName'] as String?,
+                ),
                 _InfoRow('Supervisor', u.supervisorName),
                 _InfoRow('Contact', u.supervisorContact),
               ],

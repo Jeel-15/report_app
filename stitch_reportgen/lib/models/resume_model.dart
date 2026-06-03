@@ -316,8 +316,8 @@ class ResumeModel {
           [],
       status: json['status'] ?? 'draft',
       downloadCount: json['downloadCount'] ?? 0,
-      createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt']) : null,
-      updatedAt: json['updatedAt'] != null ? DateTime.tryParse(json['updatedAt']) : null,
+      createdAt: json['createdAt'] != null ? DateTime.tryParse('${json['createdAt']}Z')?.toLocal() : null,
+      updatedAt: json['updatedAt'] != null ? DateTime.tryParse('${json['updatedAt']}Z')?.toLocal() : null,
     );
   }
 

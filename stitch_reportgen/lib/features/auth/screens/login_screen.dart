@@ -90,7 +90,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           color: AppColors.primary, size: 36),
                     ),
                     AppSpacing.gapLg,
-                    Text('Welcome Back/ 00000 jay uma', style: AppTextStyles.headlineLarge),
+                    Text('Welcome Back', style: AppTextStyles.headlineLarge),
                     AppSpacing.gapSm,
                     Text(
                       'Sign in to your account',

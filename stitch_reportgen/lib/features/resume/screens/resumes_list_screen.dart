@@ -194,7 +194,7 @@ class _ResumeCard extends StatelessWidget {
                 child: Row(children: [
                   Icon(Icons.picture_as_pdf_rounded, size: 18),
                   SizedBox(width: 8),
-                  Text('View PDF'),
+                  Text('View & Download PDF'),
                 ]),
               ),
               PopupMenuItem(

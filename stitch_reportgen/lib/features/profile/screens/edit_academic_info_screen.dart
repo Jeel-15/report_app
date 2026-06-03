@@ -204,16 +204,18 @@ class _EditAcademicInfoScreenState extends State<EditAcademicInfoScreen> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
+      // Always send reference fields — empty string "" clears the reference on backend.
+      // Using if-null means a cleared selection is never sent, so backend never clears it.
       final data = <String, dynamic>{
         'rollNumber': _rollCtrl.text.trim(),
         'enrollmentNumber': _enrollCtrl.text.trim(),
         'semester': _semCtrl.text.trim(),
-        if (_degree != null) 'degree': _degree!.id,
-        if (_major != null) 'major': _major!.id,
-        if (_university != null) 'university': _university!.id,
-        if (_college != null) 'college': _college!.id,
-        if (_universityLogoPath != null) 'universityLogoOverride': _universityLogoPath,
-        if (_collegeLogoPath != null) 'collegeLogoOverride': _collegeLogoPath,
+        'degree': _degree?.id ?? '',
+        'major': _major?.id ?? '',
+        'university': _university?.id ?? '',
+        'college': _college?.id ?? '',
+        'universityLogoOverride': _universityLogoPath ?? '',
+        'collegeLogoOverride': _collegeLogoPath ?? '',
       };
       final resp = await DioClient.instance
           .put(ApiEndpoints.studentProfileCollege, data: data);

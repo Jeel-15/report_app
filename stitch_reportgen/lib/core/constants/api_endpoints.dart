@@ -60,6 +60,8 @@ class ApiEndpoints {
       '/api/student/assignments/$id/clone';
   static String assignmentRefine(String id) =>
       '/api/student/assignments/$id/chat';
+  static String assignmentPdf(String id) =>
+      '/api/student/assignments/$id/pdf';
   static String assignmentSectionRewrite(String id, String sectionKey) =>
       '/api/student/assignments/$id/sections/$sectionKey/rewrite';
 

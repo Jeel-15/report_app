@@ -43,6 +43,15 @@ dependencies:
   path_provider: ^2.1.4
   open_filex: ^4.4.1
 
+  # In-app PDF viewer
+  flutter_pdfview: ^1.3.2
+
+  # WebView for live resume preview
+  webview_flutter: ^4.8.0
+
+  # Markdown rendering for assignments
+  flutter_markdown: ^0.7.3
+
   # Intl (dates)
   intl: ^0.20.2
 

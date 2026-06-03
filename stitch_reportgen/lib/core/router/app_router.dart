@@ -32,6 +32,7 @@ import '../../features/profile/screens/add_college_screen.dart';
 import '../../features/profile/screens/add_industry_screen.dart';
 import '../../features/reports/screens/pdf_viewer_screen.dart';
 import '../../features/reports/screens/section_editor_screen.dart';
+import '../../features/resume/screens/resume_preview_screen.dart';
 import '../storage/secure_storage.dart';
 import 'student_shell.dart';
 
@@ -77,6 +78,9 @@ class AppRoutes {
   static const addUniversity = '/student/profile/add/university';
   static const addCollege = '/student/profile/add/college';
   static const addIndustry = '/student/profile/add/industry';
+
+  static String resumePreview(String id) => '/student/resumes/$id/preview';
+  static String assignmentPdfViewer(String id) => '/student/assignments/$id/pdf';
 }
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -206,6 +210,17 @@ final appRouter = GoRouter(
         resumeId: state.pathParameters['resumeId']!,
       ),
     ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: '/student/resumes/:resumeId/preview',
+      builder: (_, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        return ResumePreviewScreen(
+          resumeId: state.pathParameters['resumeId']!,
+          resumeData: (extra?['data'] as Map<String, dynamic>?) ?? {},
+        );
+      },
+    ),
 
     // Assignment sub-screens
     GoRoute(
@@ -218,6 +233,14 @@ final appRouter = GoRouter(
       path: '/student/assignments/:sessionId/generating',
       builder: (_, state) => AssignmentGeneratingScreen(
         sessionId: state.pathParameters['sessionId']!,
+      ),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: '/student/assignments/:sessionId/pdf',
+      builder: (_, state) => PdfViewerScreen(
+        assignmentId: state.pathParameters['sessionId']!,
+        type: PdfType.assignment,
       ),
     ),
     GoRoute(
